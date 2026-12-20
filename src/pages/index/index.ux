@@ -26,8 +26,8 @@
       <div class="btn-main" style="width: {{mainBtnW}}px; height: {{btnH}}px; border-radius: {{btnR}}px" onclick="onMainTap" onlongpress="onReset">
         <text style="font-size: {{btnFont}}px; font-weight: bold; color: #04140a">{{mainText}}</text>
       </div>
-      <div class="btn-reset" style="width: {{resetBtnW}}px; height: {{btnH}}px; margin-left: {{btnGap}}px; border-radius: {{btnR}}px; opacity: {{resetOpacity}}" onclick="onReset">
-        <text style="font-size: {{resetFont}}px; color: #d1d5db">{{resetText}}</text>
+      <div class="btn-reset" if="{{showReset}}" style="width: {{btnWHalf}}px; height: {{btnH}}px; margin-left: {{btnGap}}px; border-radius: {{btnR}}px" onclick="onReset">
+        <text style="font-size: {{resetFont}}px; color: #d1d5db">重置</text>
       </div>
     </div>
 
@@ -35,13 +35,13 @@
 
     <!-- ===== 设置面板 ===== -->
     <div class="head-row" if="{{settingsOpen}}" style="width: {{cardW}}px; height: {{setH}}px">
-      <div class="head-side" style="width: {{headSide}}px; height: {{setH}}px" onclick="closeSettings">
+      <div class="head-side" style="width: {{headSide}}px; height: {{setH}}px" onclick="backFromSettings">
         <text style="font-size: {{backFont}}px; color: #22c55e">‹ 返回</text>
       </div>
       <div class="head-center" style="height: {{setH}}px">
         <text style="font-size: {{titleFont}}px; color: #ffffff; font-weight: bold">设置</text>
       </div>
-      <div class="head-side" style="width: {{headSide}}px; height: {{setH}}px" style2=""><text style="font-size: {{backFont}}px; color: #000000">‹ 返回</text></div>
+      <div class="head-side" style="width: {{headSide}}px; height: {{setH}}px"><text style="font-size: {{backFont}}px; color: #000000">‹ 返回</text></div>
     </div>
 
     <scroll class="set-scroll" if="{{settingsOpen}}" style="width: {{cardW}}px; height: {{scrollH}}px; margin-top: {{cardGap}}px">
@@ -101,14 +101,14 @@
 
     <div class="row-center" if="{{settingsOpen}}" style="height: {{saveH}}px; margin-top: {{saveGap}}px">
       <div class="btn-main" style="width: {{saveW}}px; height: {{saveH}}px; border-radius: {{btnR}}px" onclick="closeSettings">
-        <text style="font-size: {{saveFont}}px; font-weight: bold; color: #04140a">保存并返回</text>
+        <text style="font-size: {{saveFont}}px; font-weight: bold; color: #04140a">{{saveText}}</text>
       </div>
     </div>
 
 
     <div class="spacer" if="{{settingsOpen}}"></div>
     <div class="row-center" if="{{settingsOpen}}" style="height: {{creditH}}px; margin-top: {{creditGap}}px">
-      <text style="font-size: {{creditFont}}px; color: #4b5563">@1TRhez. 2026 v1.2</text>
+      <text style="font-size: {{creditFont}}px; color: #4b5563">@1TRhez. 2026 v1.2.6</text>
     </div>
     <div style="height: {{padBottom}}px"></div>
   </div>
@@ -117,7 +117,7 @@
 <script>
 import device from '@system.device'
 import brightness from '@system.brightness'
-import { loadSettings, saveSettings } from '../../common/settings'
+import { DEFAULTS, loadSettings, saveSettings } from '../../common/settings'
 import { buzzTwice, buzzOnce, buzzDone } from '../../common/vibrate'
 
 const BREAK_MS = 10000
@@ -206,7 +206,7 @@ function pad2(num) {
 }
 
 function formatClock(ms) {
-  const total = Math.max(0, Math.floor(ms / 1000))
+  const total = Math.max(0, Math.ceil(ms / 1000))
   const h = Math.floor(total / 3600)
   const m = Math.floor((total % 3600) / 60)
   const s = total % 60
@@ -278,17 +278,15 @@ export default {
     saveGap: 4,
     scrollH: 293,
 
-    clockText: '1:00:00',
-    clockSize2: 46,
+    clockText: formatClock(DEFAULTS.sessionMin * 60000),
+    clockSize2: 64,
     clockColor: COLOR_WHITE,
-    planText: '计划 60 分钟',
+    planText: '计划 ' + DEFAULTS.sessionMin + ' 分钟',
     fillWidth: 0,
     metaText: '已提示 0 次',
-    mainText: '开始',
+    mainText: '读取中',
     mainBtnW: 160,
-    resetBtnW: 0,
-    resetOpacity: 0,
-    resetText: '',
+    showReset: false,
     tipText: '',
 
     running: false,
@@ -302,14 +300,17 @@ export default {
     timerId: null,
 
     settingsOpen: false,
-    sessionMin: 60,
-    minGapMin: 5,
-    maxGapMin: 15,
-    keepAwake: true,
-    awakeHint: '开',
-    awakeColor: '#22c55e',
+    settingsReady: false,
+    settingsDirty: false,
+    saving: false,
+    closeAfterSave: false,
+    saveText: '保存并返回',
+    sessionMin: DEFAULTS.sessionMin,
+    minGapMin: DEFAULTS.minGap,
+    maxGapMin: DEFAULTS.maxGap,
+    keepAwake: DEFAULTS.keepAwake,
     trackColor: '#22c55e',
-    sessionMs: 3600000,
+    sessionMs: DEFAULTS.sessionMin * 60000,
 
     holdFired: false,
     holdTimer: null,
@@ -320,11 +321,21 @@ export default {
 
   onInit() {
     this.applyScale()
-    this.applySettings()
-    this.updateView()
-    if (AUTO_START) {
-      this.start()
-    }
+    // 只在创建页面时读取一次。前后台切换不应覆盖刚编辑的设置。
+    const self = this
+    loadSettings(function (settings) {
+      self.sessionMin = settings.sessionMin
+      self.minGapMin = settings.minGap
+      self.maxGapMin = settings.maxGap
+      self.keepAwake = settings.keepAwake
+      self.sessionMs = settings.sessionMin * 60000
+      self.refreshLabels()
+      self.settingsReady = true
+      self.updateView()
+      if (AUTO_START) {
+        self.start()
+      }
+    })
   },
 
   // 真实屏幕宽度折算缩放：手环 192 宽时 k=1；
@@ -363,73 +374,94 @@ export default {
   },
 
   onShow() {
-    if (!this.settingsOpen) {
-      this.applySettings()
-    }
     this.catchUp()
+    if (this.running) {
+      this.keepScreen()
+    }
+  },
+
+  onHide() {
+    this.holdEnd()
   },
 
   onDestroy() {
+    this.holdEnd()
     this.clearTimer()
     this.releaseScreen()
   },
 
-  applySettings() {
-    const self = this
-    loadSettings(function (settings) {
-      self.sessionMin = settings.sessionMin
-      self.minGapMin = settings.minGap
-      self.maxGapMin = settings.maxGap
-      self.keepAwake = settings.keepAwake
-      self.sessionMs = settings.sessionMin * 60000
-      self.refreshLabels()
-      if (self.running) {
-        self.keepScreen()
-      }
-      self.updateView()
-      self.syncButtons()
-    })
-  },
-
   refreshLabels() {
-    this.awakeHint = this.keepAwake ? '开' : '关'
-    this.awakeColor = this.keepAwake ? '#22c55e' : '#6b7280'
     this.trackColor = this.keepAwake ? '#22c55e' : '#374151'
   },
 
+  // 同时只写一份快照；写入期间继续编辑，只追加最新的一份。
   persistSettings() {
+    if (this.saving || !this.settingsDirty) {
+      return
+    }
+    const self = this
+    this.saving = true
+    this.settingsDirty = false
     saveSettings({
       sessionMin: this.sessionMin,
       minGap: this.minGapMin,
       maxGap: this.maxGapMin,
       keepAwake: this.keepAwake
+    }, function (ok) {
+      self.saving = false
+      if (self.settingsDirty) {
+        if (!self.holdInterval) {
+          self.persistSettings()
+        }
+        return
+      }
+      if (!ok) {
+        self.settingsDirty = true
+        self.closeAfterSave = false
+        self.saveText = '保存失败，重试'
+        return
+      }
+      self.saveText = '保存并返回'
+      if (self.closeAfterSave) {
+        self.closeAfterSave = false
+        self.settingsOpen = false
+      }
     })
   },
 
-  applyEditedSettings() {
-    this.sessionMs = this.sessionMin * 60000
-    if (this.running) {
-      this.scheduleNext(Date.now())
-      if (this.keepAwake) {
-        this.keepScreen()
-      } else {
-        this.releaseScreen()
-      }
+  settingsChanged() {
+    this.settingsDirty = true
+    // 长按时每 90 ms 更新数字，松手再保存，避免反复写入手环存储。
+    if (!this.holdInterval) {
+      this.persistSettings()
     }
     this.updateView()
   },
 
   openSettings() {
-    this.holdEnd()
+    if (!this.settingsReady) {
+      return
+    }
     this.settingsOpen = true
-    this.refreshLabels()
+  },
+
+  backFromSettings() {
+    // 存储不可用时仍能退回计时页；保留待保存的修改，稍后可以重试。
+    if (this.settingsDirty && !this.saving && !this.holdInterval) {
+      this.settingsOpen = false
+      return
+    }
+    this.closeSettings()
   },
 
   closeSettings() {
+    if (!this.settingsDirty && !this.saving) {
+      this.settingsOpen = false
+      return
+    }
+    this.closeAfterSave = true
+    this.saveText = '保存中…'
     this.holdEnd()
-    this.persistSettings()
-    this.settingsOpen = false
-    this.applyEditedSettings()
   },
 
   tryBuzz() {
@@ -438,9 +470,19 @@ export default {
 
   onAwakeChange(e) {
     const next = e && e.checked !== undefined ? !!e.checked : !this.keepAwake
+    if (next === this.keepAwake) {
+      return
+    }
     this.keepAwake = next
     this.refreshLabels()
-    this.persistSettings()
+    if (this.running) {
+      if (next) {
+        this.keepScreen()
+      } else {
+        this.releaseScreen()
+      }
+    }
+    this.settingsChanged()
   },
 
   holdBegin(kind) {
@@ -461,10 +503,7 @@ export default {
     clearInterval(this.holdInterval)
     this.holdTimer = null
     this.holdInterval = null
-    const self = this
-    setTimeout(function () {
-      self.holdFired = false
-    }, 150)
+    this.persistSettings()
   },
 
   holdSessionPlus() {
@@ -528,6 +567,8 @@ export default {
   },
 
   stepOnce(kind) {
+    const oldMin = this.minGapMin
+    const oldMax = this.maxGapMin
     if (kind === 'session+') {
       this.sessionMin = Math.min(120, this.sessionMin + 5)
     } else if (kind === 'session-') {
@@ -547,8 +588,15 @@ export default {
     } else if (kind === 'max-') {
       this.maxGapMin = Math.max(this.minGapMin + 1, this.maxGapMin - 1)
     }
-    this.persistSettings()
-    this.applyEditedSettings()
+    const gapChanged = oldMin !== this.minGapMin || oldMax !== this.maxGapMin
+    if (!gapChanged && this.sessionMs === this.sessionMin * 60000) {
+      return
+    }
+    this.sessionMs = this.sessionMin * 60000
+    if (gapChanged && this.running && this.phase === 'work') {
+      this.scheduleNext(Date.now())
+    }
+    this.settingsChanged()
   },
 
   updateView() {
@@ -562,8 +610,6 @@ export default {
     this.metaText = '已提示 ' + this.count + ' 次'
 
     if (this.finished) {
-      this.clockText = '00:00'
-      this.clockSize2 = this.fitClockFont(this.clockText)
       this.mainText = '再来一轮'
       this.tipText = '提醒了 ' + this.count + ' 次'
     } else if (this.running) {
@@ -577,8 +623,7 @@ export default {
       this.tipText = this.tip()
     }
 
-    const shown = this.running || this.elapsedMs > 0 ? left : this.sessionMs
-    this.clockText = formatClock(shown)
+    this.clockText = formatClock(this.finished ? 0 : left)
     this.clockSize2 = this.fitClockFont(this.clockText)
   },
 
@@ -607,6 +652,9 @@ export default {
   },
 
   onMainTap() {
+    if (!this.settingsReady) {
+      return
+    }
     if (this.running) {
       this.pause()
     } else {
@@ -634,25 +682,22 @@ export default {
   },
 
   pause() {
+    this.elapsedMs = Date.now() - this.startedAt
+    if (this.elapsedMs >= this.sessionMs) {
+      this.finish()
+      return
+    }
     this.running = false
     this.clearTimer()
+    this.releaseScreen()
     this.updateView()
     this.syncButtons()
   },
 
   // 暂停后：直接切成"主按钮 + 重置按钮"，不做宽度/透明度动画（手环上动画会卡）
   syncButtons() {
-    const wantReset = !this.running && !this.finished && this.elapsedMs > 0
-    this.resetText = wantReset ? '重置' : ''
-    if (wantReset) {
-      this.mainBtnW = this.btnWHalf
-      this.resetBtnW = this.btnWHalf
-      this.resetOpacity = 1
-    } else {
-      this.mainBtnW = this.btnWFull
-      this.resetBtnW = 0
-      this.resetOpacity = 0
-    }
+    this.showReset = !this.running && !this.finished && this.elapsedMs > 0
+    this.mainBtnW = this.showReset ? this.btnWHalf : this.btnWFull
   },
 
   // 倒计时字号按文字长度自适应：短串放大、长串缩小，左右始终留出同样的边距
@@ -689,7 +734,7 @@ export default {
     this.clearTimer()
     const self = this
     this.timerId = setInterval(function () {
-      self.tick()
+      self.catchUp()
     }, TICK_MS)
   },
 
@@ -700,42 +745,17 @@ export default {
     }
   },
 
-  tick() {
-    if (!this.running) {
-      return
-    }
-    const now = Date.now()
-    this.elapsedMs = now - this.startedAt
-
-    if (this.elapsedMs >= this.sessionMs) {
-      this.finish()
-      return
-    }
-
-    if (this.phase === 'break') {
-      if (now >= this.breakEndsAt) {
-        this.endBreak(now)
-      }
-    } else if (this.nextAt && now >= this.nextAt) {
-      this.startBreak(now)
-    }
-
-    this.updateView()
-  },
-
   startBreak(now) {
     this.phase = 'break'
     this.breakEndsAt = now + BREAK_MS
     this.count = this.count + 1
     buzzTwice()
-    this.updateView()
   },
 
   endBreak(now) {
     this.phase = 'work'
     buzzOnce()
     this.scheduleNext(now)
-    this.updateView()
   },
 
   scheduleNext(now) {

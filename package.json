@@ -1,11 +1,12 @@
 {
   "name": "focus-buzz",
-  "version": "1.0.0",
+  "version": "1.2.6",
   "description": "小米手环 9 随机震动专注计时器（Vela 快应用）",
   "engines": {
     "node": ">=10"
   },
   "scripts": {
+    "test": "node --test tests/settings.test.cjs",
     "start": "aiot server --watch --open-nuttx",
     "build": "aiot build",
     "release": "aiot release",

@@ -3,9 +3,9 @@ import storage from '@system.storage'
 export const STORAGE_KEY = 'focus_buzz_settings_v3'
 
 export const DEFAULTS = {
-  sessionMin: 60,
-  minGap: 5,
-  maxGap: 15,
+  sessionMin: 45,
+  minGap: 2,
+  maxGap: 5,
   keepAwake: true
 }
 
@@ -48,40 +48,53 @@ export function sanitize(raw) {
   }
 }
 
-// storage.get 是回调式的，读不到就回落到默认值
+// Vela 直接返回存储的字符串；也兼容把结果包装成 { value } 的实现。
+function decodeSettings(data) {
+  const value = data && data.value !== undefined ? data.value : data
+  if (!value) {
+    return sanitize(null)
+  }
+  try {
+    return sanitize(typeof value === 'string' ? JSON.parse(value) : value)
+  } catch (err) {
+    console.log('invalid settings: ' + err)
+    return sanitize(null)
+  }
+}
+
 export function loadSettings(callback) {
   try {
     storage.get({
       key: STORAGE_KEY,
       success: function (data) {
-        let parsed = null
-        try {
-          parsed = data && data.value ? JSON.parse(data.value) : null
-        } catch (err) {
-          parsed = null
-        }
-        callback(sanitize(parsed))
+        callback(decodeSettings(data))
       },
-      fail: function () {
+      fail: function (data, code) {
+        console.log('load settings failed: ' + code)
         callback(sanitize(null))
       }
     })
   } catch (err) {
+    console.log('load settings failed: ' + err)
     callback(sanitize(null))
   }
 }
 
-export function saveSettings(settings) {
-  const clean = sanitize(settings)
+export function saveSettings(settings, callback) {
   try {
     storage.set({
       key: STORAGE_KEY,
-      value: JSON.stringify(clean),
-      success: function () {},
-      fail: function () {}
+      value: JSON.stringify(sanitize(settings)),
+      success: function () {
+        callback(true)
+      },
+      fail: function (data, code) {
+        console.log('save settings failed: ' + code)
+        callback(false)
+      }
     })
   } catch (err) {
     console.log('save settings failed: ' + err)
+    callback(false)
   }
-  return clean
 }

@@ -123,6 +123,7 @@
   .tip { margin-top: 10px; font-size: 12px; color: var(--gray3); }
 
   /* 设置面板 */
+  .main { width: 192px; height: 452px; display: flex; flex-direction: column; align-items: center; }
   .panel { width: 192px; height: 452px; display: none; flex-direction: column; align-items: center; }
   .panel.open { display: flex; }
   .main.hide { display: none; }
@@ -209,8 +210,8 @@
         <div class="main" id="main">
           <div class="chip" id="openSet">设置</div>
           <div class="spacer"></div>
-          <div class="clock" id="clock">1:00:00</div>
-          <div class="plan" id="plan">计划 60 分钟</div>
+          <div class="clock" id="clock">45:00</div>
+          <div class="plan" id="plan">计划 45 分钟</div>
           <div class="track"><i id="fill"></i></div>
           <div class="meta" id="meta">已提示 0 次</div>
           <div class="spacer"></div>
@@ -218,7 +219,7 @@
             <div class="btn btn-main" id="mainBtn">开始</div>
             <div class="btn btn-reset" id="resetBtn">重置</div>
           </div>
-          <div class="tip" id="tip">每 5-15 分钟随机提醒</div>
+          <div class="tip" id="tip">每 2-5 分钟随机提醒</div>
         </div>
 
         <!-- 设置面板 -->
@@ -234,7 +235,7 @@
               <div class="label">专注时长 · 长按快调</div>
               <div class="row">
                 <div class="step" data-k="session" data-d="-1">-</div>
-                <div class="value"><span id="vSession">60</span> 分</div>
+                <div class="value"><span id="vSession">45</span> 分</div>
                 <div class="step" data-k="session" data-d="1">+</div>
               </div>
             </div>
@@ -243,7 +244,7 @@
               <div class="label">最短间隔</div>
               <div class="row">
                 <div class="step" data-k="minGap" data-d="-1">-</div>
-                <div class="value"><span id="vMin">5</span> 分</div>
+                <div class="value"><span id="vMin">2</span> 分</div>
                 <div class="step" data-k="minGap" data-d="1">+</div>
               </div>
             </div>
@@ -252,7 +253,7 @@
               <div class="label">最长间隔</div>
               <div class="row">
                 <div class="step" data-k="maxGap" data-d="-1">-</div>
-                <div class="value"><span id="vMax">15</span> 分</div>
+                <div class="value"><span id="vMax">5</span> 分</div>
                 <div class="step" data-k="maxGap" data-d="1">+</div>
               </div>
             </div>
@@ -274,17 +275,34 @@
   </div>
 
   <div class="legend">
-    <b>点「开始 / 暂停」</b>：暂停后主按钮收窄、右侧长出等宽的「重置」（就是手表上的动画）<br>
+    <b>点「开始 / 暂停」</b>：暂停后主按钮收窄，右侧出现等宽的「重置」<br>
     <b>点「设置」</b>：进入设置页；加减号可点，长按连续调节；<b>专注时常亮</b>是开关<br>
-    灰色倒计时 = 休息的 10 秒（计时不暂停），勾上「快速演示」能立刻看到整个循环
+    灰色倒计时 = 休息的 10 秒（计时不暂停），勾上「快速演示」能立刻看到整个循环<br>
+    <span id="storageHint">预览设置仅保存在当前浏览器，与手环互相独立。</span>
   </div>
 </div>
 
 <script>
 (function () {
-  var S = {
-    sessionMin: 60, minGap: 5, maxGap: 15, keepAwake: true
-  };
+  var storageKey = 'focus_buzz_settings_v3';
+  var S = { sessionMin: 45, minGap: 2, maxGap: 5, keepAwake: true };
+  function storageWarning() {
+    document.getElementById('storageHint').textContent = '浏览器存储不可用或内容异常，设置可能无法保留。';
+  }
+  try {
+    var saved = JSON.parse(localStorage.getItem(storageKey));
+    if (saved) {
+      if (Number.isInteger(saved.sessionMin) && saved.sessionMin >= 10 && saved.sessionMin <= 120) S.sessionMin = saved.sessionMin;
+      if (Number.isInteger(saved.minGap) && saved.minGap >= 1 && saved.minGap <= 59) S.minGap = saved.minGap;
+      if (Number.isInteger(saved.maxGap) && saved.maxGap > S.minGap && saved.maxGap <= 120) S.maxGap = saved.maxGap;
+      S.maxGap = Math.max(S.minGap + 1, S.maxGap);
+      if (typeof saved.keepAwake === 'boolean') S.keepAwake = saved.keepAwake;
+    }
+  } catch (err) { storageWarning(); }
+  function saveSettings() {
+    try { localStorage.setItem(storageKey, JSON.stringify(S)); }
+    catch (err) { storageWarning(); }
+  }
   var sessionMs = S.sessionMin * 60000;
   var running = false, finished = false;
   var elapsedMs = 0, startedAt = 0, count = 0, nextAt = 0;
@@ -303,7 +321,7 @@
   function pad2(n) { return n < 10 ? '0' + n : '' + n; }
   function formatClock(ms) {
     if (ms < 0) ms = 0;
-    var total = Math.round(ms / 1000);
+    var total = Math.ceil(ms / 1000);
     var h = Math.floor(total / 3600);
     var m = Math.floor((total % 3600) / 60);
     var s = total % 60;
@@ -326,22 +344,11 @@
 
   function randomGap() {
     if (fast) return 12000;
-    var lo = S.minGap * 60000;
-    var hi = S.maxGap * 60000;
-    if (hi <= lo) hi = lo + 60000;
-    return lo + Math.floor(Math.random() * (hi - lo + 1));
+    return (S.minGap + Math.floor(Math.random() * (S.maxGap - S.minGap + 1))) * 60000;
   }
 
   function updateView() {
-    var remaining = sessionMs - elapsedMs;
-    var text;
-    if (phase === 'break') {
-      text = '' + Math.max(1, Math.ceil((breakEndsAt - Date.now()) / 1000));
-    } else if (finished) {
-      text = '00:00';
-    } else {
-      text = formatClock(remaining);
-    }
+    var text = formatClock(finished ? 0 : sessionMs - elapsedMs);
     clockEl.textContent = text;
     clockEl.classList.toggle('small', text.length > 5);
     clockEl.style.fontSize = (text.length > 5 ? clockSmall : clockBig) + 'px';
@@ -353,7 +360,7 @@
     metaEl.textContent = '已提示 ' + count + ' 次';
 
     var wantReset = !running && !finished && elapsedMs > 0;
-    if (phase === 'break') {
+    if (running && phase === 'break') {
       mainBtn.textContent = '暂停';
       tipEl.textContent = '震动提醒过了，歇一下';
     } else if (finished) {
@@ -379,26 +386,24 @@
   function tick() {
     if (!running || finished) return;
     var now = Date.now();
+    elapsedMs = now - startedAt;
+    if (elapsedMs >= sessionMs) {
+      finished = true; running = false; elapsedMs = sessionMs; phase = 'work';
+      buzz(2, true);
+      updateView();
+      return;
+    }
     if (phase === 'break') {
       if (now >= breakEndsAt) {
         phase = 'work';
         buzz(1, false);
         nextAt = now + randomGap();
       }
-    } else {
-      elapsedMs = now - startedAt;
-      if (elapsedMs >= sessionMs) {
-        finished = true; running = false; elapsedMs = sessionMs;
-        buzz(2, true);
-        updateView();
-        return;
-      }
-      if (now >= nextAt) {
-        count++;
-        buzz(3, false);
-        phase = 'break';
-        breakEndsAt = now + BREAK_MS;
-      }
+    } else if (now >= nextAt) {
+      count++;
+      buzz(3, true);
+      phase = 'break';
+      breakEndsAt = now + BREAK_MS;
     }
     updateView();
   }
@@ -453,9 +458,10 @@
     if (kind === 'maxGap') S.maxGap = clamp(S.maxGap + dir * 1 * (boost ? 3 : 1), S.minGap + 1, 120);
     if (S.maxGap <= S.minGap) S.maxGap = S.minGap + 1;
     sessionMs = S.sessionMin * 60000;
-    if (running && phase === 'work' && elapsedMs < sessionMs) {
-      nextAt = Math.min(nextAt, Date.now() + randomGap());
+    if (kind !== 'session' && running && phase === 'work') {
+      nextAt = Date.now() + randomGap();
     }
+    saveSettings();
     syncSettingsUI();
     updateView();
   }
@@ -485,10 +491,11 @@
 
   $('switch').addEventListener('click', function () {
     S.keepAwake = !S.keepAwake;
+    saveSettings();
     syncSettingsUI();
   });
 
-  $('tryBtn').addEventListener('click', function () { buzz(3, false); });
+  $('tryBtn').addEventListener('click', function () { buzz(3, true); });
 
   $('zoom').addEventListener('input', function (e) {
     document.documentElement.style.setProperty('--scale', e.target.value);
